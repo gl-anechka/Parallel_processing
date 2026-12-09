@@ -1,0 +1,44 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "MPI: Build",
+            "type": "process",
+            "command": "gcc",
+            "args": [
+                "-O2",
+                "-Wall",
+                "${file}",
+                "-I",
+                "${env:MSMPI_INC}",
+                "-L",
+                "${env:MSMPI_LIB32}",
+                "-lmsmpi",
+                "-o",
+                "${fileDirname}/${fileBasenameNoExtension}.exe"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "MPI: Run",
+            "type": "process",
+            "command": "mpiexec",
+            "args": [
+                "-n",
+                "16",
+                "-genv",
+                "MSMPI_SHM_EAGER_LIMIT",
+                "1500",
+                "${fileDirname}/${fileBasenameNoExtension}.exe",
+                "10000",
+                "2048"
+            ],
+            "dependsOn": "MPI: Build",
+            "problemMatcher": []
+        }
+    ]
+}
