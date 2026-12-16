@@ -44,8 +44,7 @@ void print_message(const uint8_t *message, int L) {
     printf("\n");
 }
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
     int result = EXIT_SUCCESS;
 
     MPI_Init(&argc, &argv);
