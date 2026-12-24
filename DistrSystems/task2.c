@@ -7,7 +7,7 @@
 
 #define CHECKPOINT_INTERVAL 10
 #define CHECKPOINT_MAGIC "V703CKP1"
-#define HEADER_BYTES 36
+#define HEADER_BYTES 24
 
 #define N (2*2*2*2*2*2+2)  //66
 
@@ -353,8 +353,6 @@ void write_head(MPI_File file, int it, double eps) {
 	memcpy(header + 8, &n, 4);
 	memcpy(header + 12, &it, 4);
 	memcpy(header + 16, &eps, 8);
-	memcpy(header + 24, &itmax, 4);
-	memcpy(header + 28, &maxeps, 8);
 
 	MPI_Status status;
 	check_mpi(MPI_File_write_at(file, 0, header, HEADER_BYTES, MPI_BYTE, &status), "MPI_File_write_at (header)");
@@ -377,8 +375,6 @@ int read_head(MPI_File file, int *it, double *eps) {
 	}
 	
 	int n;
-	int saved_itmax;
-	double saved_maxeps;
 
 	if (memcmp(header, CHECKPOINT_MAGIC, 8) != 0) {
         fprintf(stderr, "Invalid checkpoint signature\n");
@@ -388,10 +384,8 @@ int read_head(MPI_File file, int *it, double *eps) {
 	memcpy(&n, header + 8, 4);
 	memcpy(it, header + 12, 4);
 	memcpy(eps, header + 16, 8);
-	memcpy(&saved_itmax, header + 24, 4);
-	memcpy(&saved_maxeps, header + 28, 8);
 
-	if (n != N || saved_itmax != itmax || saved_maxeps != maxeps) {
+	if (n != N) {
 		fprintf(stderr, "Invalid chackpoint parameters\n");
 		return 1;
 	}

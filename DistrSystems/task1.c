@@ -1,3 +1,4 @@
+#include <math.h>
 #include <mpi.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -6,6 +7,9 @@
 #define N 4
 #define NUM_PROCS (N * N)
 #define ROUTE_LEN 7
+
+#define TS 100
+#define TB 1
 
 #define SEED 42
 
@@ -36,14 +40,6 @@ int part_size(int L, int b, int i) {
     return b;
 }
 
-// печать передаваемого сообщения отправителем и получателем
-void print_message(const uint8_t *message, int L) {
-    for (int i = 0; i < L; i++) {
-        printf("%u ", message[i]);
-    }
-    printf("\n");
-}
-
 int main(int argc, char **argv) {
     int result = EXIT_SUCCESS;
 
@@ -60,23 +56,25 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
 
-    // длина сообщения и размер буфера задаются в аргументах командной строки
-    if (argc != 3) {
+    // длина сообщения задается в аргументах командной строки
+    if (argc != 2) {
         if (proc == 0) {
-            printf("Expected L and b as params\n");
+            printf("Expected L as param\n");
         }
         MPI_Finalize();
         return EXIT_FAILURE;
     }
     int L = atoi(argv[1]);  // длина исходного сообщения 
-    int b = atoi(argv[2]);  // размер буфера
-    if (L <= 0 || b <= 0 || b > L) {
+    if (L <= 0) {
         if (proc == 0) {
-            printf("Expected 0 < b <= L\n");
+            printf("L must be positive\n");
         }
         MPI_Finalize();
         return EXIT_FAILURE;
     }
+    int b = (int) sqrt((double)TS * L / ((ROUTE_LEN - 2) * TB));  // оптимальная оценка размера части
+    if (b > L) b = L;
+    
     int k = L / b + (L % b ? 1 : 0);  // количество частей
 
     int pos = get_route_pos();  // позиция процесса
@@ -113,7 +111,7 @@ int main(int argc, char **argv) {
     // пересылка сообщения
     if (pos == 0) {  // отправитель
         srand(SEED);
-        // формирование случайного исходнящего сообщения
+        // формирование случайного исходящего сообщения
         for (int i = 0; i < L; i++) {
             message[i] = rand() % (UINT8_MAX + 1);
         }
