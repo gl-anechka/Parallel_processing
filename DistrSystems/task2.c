@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <mpi-ext.h>
 
 #define CHECKPOINT_INTERVAL 10
 #define CHECKPOINT_MAGIC "V703CKP1"
@@ -22,6 +23,7 @@ double eps;
 int proc_total, proc;  // рабочие процессы
 int world_size, world_rank;  // общая нумерация и кол-во процессов
 MPI_Comm work_comm;  // рабочий коммуникатор
+MPI_Comm active_comm;  // живые процессы
 int startslice, endslice, nslice;
 double *A, *B;
 
@@ -59,6 +61,9 @@ int main(int argc, char **argv) {
 	MPI_Init(&argc, &argv);
 	MPI_Comm_size(MPI_COMM_WORLD, &world_size);
 	MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+
+	active_comm = MPI_COMM_WORLD;
+	MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI_ERRORS_RETURN);
 
 	int reserve_count = argc > 1 ? atoi(argv[1]) : 0;  // кол-во резервных процессов
 	proc_total = world_size - reserve_count;
@@ -111,7 +116,7 @@ int main(int argc, char **argv) {
 			failure_it = calculate(it, fail_it);
 		}
 
-		MPI_Allreduce(MPI_IN_PLACE, &failure_it, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+		MPI_Allreduce(MPI_IN_PLACE, &failure_it, 1, MPI_INT, MPI_MAX, active_comm);
 		
 		if (failure_it != 0)
             it = recover(failure_it, argc, argv, &next_failure, &next_reserve);
@@ -131,6 +136,10 @@ int main(int argc, char **argv) {
 		free(A);
 		free(B);
 		MPI_Comm_free(&work_comm);
+	}
+
+	if (active_comm != MPI_COMM_WORLD) {
+		MPI_Comm_free(&active_comm);
 	}
 
 	MPI_Finalize();
@@ -287,6 +296,8 @@ int recover(int it, int argc, char **argv, int *next_failure, int *next_reserve)
 		MPI_Comm_free(&work_comm);
 	}
 
+	MPI_Barrier(active_comm);
+
 	// замена отказавших процессов
 	while (*next_failure < argc && it == atoi(argv[*next_failure + 1])) {
 		int fail_proc = atoi(argv[*next_failure]);
@@ -294,14 +305,14 @@ int recover(int it, int argc, char **argv, int *next_failure, int *next_reserve)
 		if (*next_reserve >= world_size) {
 			if (world_rank == 0)
 				fprintf(stderr, "No available reserve processes\n");
-			MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+			MPI_Abort(active_comm, EXIT_FAILURE);
 		}
 
-		if (world_rank == 0)
+		if (world_rank == *next_reserve)
 			printf("Failure of process %d after iteration %d, replacement: process %d\n", fail_proc, it, *next_reserve);
 
 		if (proc == fail_proc)
-			proc = -1;
+			raise(SIGKILL);
 		else if (world_rank == *next_reserve)
 			proc = fail_proc;
 
@@ -309,8 +320,18 @@ int recover(int it, int argc, char **argv, int *next_failure, int *next_reserve)
 		*next_failure += 2;
 	}
 
+	MPI_Barrier(active_comm);
+
+	// убираем из коммуникатора завершившиеся процессы
+	MPI_Comm new_comm;
+	check_mpi(MPIX_Comm_shrink(active_comm, &new_comm), "MPIX_Comm_shrink");
+	if (active_comm != MPI_COMM_WORLD) {
+		MPI_Comm_free(&active_comm);
+	}
+	active_comm = new_comm;
+
 	// создание нового рабочего коммуникатора
-	MPI_Comm_split(MPI_COMM_WORLD, proc >= 0 ? 0 : MPI_UNDEFINED, proc, &work_comm);
+	MPI_Comm_split(active_comm, proc >= 0 ? 0 : MPI_UNDEFINED, proc, &work_comm);
 
 	// восстановление с контрольной точки
 	if (work_comm != MPI_COMM_NULL) {
@@ -331,7 +352,7 @@ void check_mpi(int err, const char *operation) {
 		int length;
 		MPI_Error_string(err, message, &length);  // более подробное описание ошибки
 		fprintf(stderr, "Process %d: %s: %s\n", proc, operation, message);
-		MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+		MPI_Abort(active_comm, EXIT_FAILURE);
 	}
 }
 
